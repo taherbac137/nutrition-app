@@ -77,13 +77,13 @@
   function smartResults() {
     const box=document.getElementById("matches"), preview=document.getElementById("nutrition-preview");
     if(!box||!preview)return;
-    box.innerHTML=matches.length?matches.map((f,i)=>btn("selectFood",esc(f.name)+(f.en?' <small dir="ltr">'+esc(f.en)+'</small>':""),'data-index="'+i+'"',f===chosen?"selected wide":"wide")).join(""):"";
+    box.innerHTML=matches.length?matches.map((f,i)=>btn("selectFood",FoodArt.illustration(f)+'<span>'+esc(f.name)+(f.en?' <small dir="ltr">'+esc(f.en)+'</small>':"")+'</span>','data-index="'+i+'"',f===chosen?"food-option selected wide":"food-option wide")).join(""):"";
     const grams=Number(document.getElementById("smart-grams")?.value);
     const save=document.getElementById("smart-save");
     if(save)save.disabled=!chosen||!(grams>0&&grams<=10000);
     if(!chosen){preview.innerHTML='<p class="muted">בחר מזון מהרשימה כדי לחשב ערכים.</p>';return;}
     const t=N.totals([{...chosen,grams:grams>0?grams:0}]);
-    preview.innerHTML='<h2>'+esc(chosen.name)+'</h2><div class="grid">'+["kcal","protein","carbs","fat"].map(k=>'<div><div class="muted">'+N.labels[k]+'</div><b>'+(t.missing.includes(k)?"—":N.fmt(t.sum[k],1))+(k==="kcal"?" קק״ל":" ג׳")+'</b></div>').join("")+'</div>'+
+    preview.innerHTML='<div class="food-heading">'+FoodArt.illustration(chosen)+'<h2>'+esc(chosen.name)+'</h2></div><div class="grid">'+["kcal","protein","carbs","fat"].map(k=>'<div><div class="muted">'+N.labels[k]+'</div><b>'+(t.missing.includes(k)?"—":N.fmt(t.sum[k],1))+(k==="kcal"?" קק״ל":" ג׳")+'</b></div>').join("")+'</div>'+
       (chosen.id?'<p class="muted">מקור <a href="https://fdc.nal.usda.gov/food-details/'+esc(chosen.id)+'/nutrients" target="_blank" rel="noopener">USDA FoodData Central</a></p>':'<p class="muted">מזון אישי</p>')+
       (t.missing.length?'<p class="muted">חלק מהערכים אינם זמינים.</p>':"");
   }
@@ -117,7 +117,7 @@
       Object.entries(N.meals).map(([k,label])=>{
         const rows=items.filter(i=>i.meal===k), sum=N.totals(rows);
         return card('<div class="row between"><h2>'+label+'</h2><span class="muted">'+N.fmt(sum.sum.kcal,1)+' קק״ל</span></div>'+
-          (rows.length?rows.map(i=>'<div class="item"><b>'+esc(i.name)+'</b><div class="muted">'+N.fmt(i.grams,1)+' גרם · '+N.fmt(i.per100.kcal*i.grams/100,1)+' קק״ל</div><div class="row">'+btn("edit","עריכה",'data-id="'+esc(i.id)+'"')+btn("delete","מחיקה",'data-id="'+esc(i.id)+'"',"danger")+'</div></div>').join(""):'<p class="muted">אין תיעוד</p>')+
+          (rows.length?rows.map(i=>'<div class="item"><div class="food-heading">'+FoodArt.illustration(window.FOOD_CATALOG.find(f=>f.name===i.name)||i)+'<b>'+esc(i.name)+'</b></div><div class="muted">'+N.fmt(i.grams,1)+' גרם · '+N.fmt(i.per100.kcal*i.grams/100,1)+' קק״ל</div><div class="row">'+btn("edit","עריכה",'data-id="'+esc(i.id)+'"')+btn("delete","מחיקה",'data-id="'+esc(i.id)+'"',"danger")+'</div></div>').join(""):'<p class="muted">אין תיעוד</p>')+
           (rows.length?btn("saveMeal","שמירת הארוחה לשימוש חוזר",'data-meal="'+k+'"'):""));
       }).join("")+btn("go","הוספת מזון",'data-page="add"',"primary wide");
   }
