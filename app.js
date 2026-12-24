@@ -5,6 +5,7 @@
   const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
   let state=N.blank(), page="home", selected=N.today(), editing=null, db, noticeTimer, pending=Promise.resolve();
+  let chosen=null, matches=[];
   const btn = (action,label,extra="",cls="") => '<button type="button" class="'+cls+'" data-action="'+action+'" '+extra+'>'+label+'</button>';
   const dateLabel = d => d.split("-").reverse().join("/");
   const mealSelect = value => '<select name="meal">'+Object.entries(N.meals).map(([k,v])=>'<option value="'+k+'" '+(value===k?"selected":"")+'>'+v+'</option>').join("")+'</select>';
@@ -57,7 +58,47 @@
     return '<label>שם המזון<input name="name" maxlength="200" required value="'+esc(f.name)+'"></label>'+
       '<div class="grid">'+N.keys.map(k=>numberField(k,N.labels[k]+" ל־100 גרם",f.per100[k]??"",k==="kcal")).join("")+'</div>';
   }
+  function normalize(s) {
+    return String(s).toLowerCase().normalize("NFKD").replace(/[\u0591-\u05c7]/g,"").replace(/[׳״'"().,/-]/g," ").replace(/\s+/g," ").trim();
+  }
+  function searchCatalog(q) {
+    const term=normalize(q), words=term.split(" ").filter(Boolean);
+    if(!term)return [];
+    return [...state.foods.map(f=>({...f,custom:true})),...window.FOOD_CATALOG].map(f=>{
+      const name=normalize(f.name), en=normalize(f.en||""), text=name+" "+en;
+      if(!words.every(w=>text.includes(w)))return null;
+      let score=(name===term||en===term?100:0)+(name.startsWith(term)?20:0)+(f.custom?12:0);
+      if(/מבושל|צלוי|אפוי/.test(name)||/\bcooked\b|\broasted\b/.test(en))score+=5;
+      if(/נא$|נאה$|יבש$|יבשה$/.test(name)||/\braw\b|\bdry\b/.test(en))score-=3;
+      if(/לבן/.test(name))score+=1;
+      return {f,score};
+    }).filter(Boolean).sort((a,b)=>b.score-a.score||a.f.name.length-b.f.name.length).slice(0,8).map(x=>x.f);
+  }
+  function smartResults() {
+    const box=document.getElementById("matches"), preview=document.getElementById("nutrition-preview");
+    if(!box||!preview)return;
+    box.innerHTML=matches.length?matches.map((f,i)=>btn("selectFood",esc(f.name)+(f.en?' <small dir="ltr">'+esc(f.en)+'</small>':""),'data-index="'+i+'"',f===chosen?"selected wide":"wide")).join(""):"";
+    const grams=Number(document.getElementById("smart-grams")?.value);
+    const save=document.getElementById("smart-save");
+    if(save)save.disabled=!chosen||!(grams>0&&grams<=10000);
+    if(!chosen){preview.innerHTML='<p class="muted">בחר מזון מהרשימה כדי לחשב ערכים.</p>';return;}
+    const t=N.totals([{...chosen,grams:grams>0?grams:0}]);
+    preview.innerHTML='<h2>'+esc(chosen.name)+'</h2><div class="grid">'+["kcal","protein","carbs","fat"].map(k=>'<div><div class="muted">'+N.labels[k]+'</div><b>'+(t.missing.includes(k)?"—":N.fmt(t.sum[k],1))+(k==="kcal"?" קק״ל":" ג׳")+'</b></div>').join("")+'</div>'+
+      (chosen.id?'<p class="muted">מקור <a href="https://fdc.nal.usda.gov/food-details/'+esc(chosen.id)+'/nutrients" target="_blank" rel="noopener">USDA FoodData Central</a></p>':'<p class="muted">מזון אישי</p>')+
+      (t.missing.length?'<p class="muted">חלק מהערכים אינם זמינים.</p>':"");
+  }
   function add() {
+    if(editing?.item)return manualAdd();
+    return '<h1>הוספת מזון</h1>'+card('<form data-form="smart"><h2>חיפוש וחישוב אוטומטי</h2>'+
+      '<label>שם המזון<input id="smart-search" name="search" autocomplete="off" placeholder="למשל חזה עוף או אורז"></label>'+
+      numberField("grams","משקל בגרמים",100,true,0.1,10000).replace('<input name="grams"','<input id="smart-grams" name="grams"')+
+      '<div id="nutrition-preview" class="preview"><p class="muted">בחר מזון מהרשימה כדי לחשב ערכים.</p></div>'+
+      '<div id="matches" class="matches"></div>'+
+      '<label>ארוחה'+mealSelect("breakfast")+'</label><label>תאריך'+dateField(selected)+'</label>'+
+      '<button id="smart-save" class="primary wide" disabled>הוספה ליומן</button></form>')+
+      '<details class="card"><summary>הזנה ידנית ומזונות שמורים</summary>'+manualAdd()+'</details>';
+  }
+  function manualAdd() {
     const food=editing?.food || {name:"",per100:{}};
     return '<h1>'+(editing?.item?"עריכת פריט":"הוספת מזון")+'</h1>'+
       card('<h2>מזון שמור</h2>'+(state.foods.length ? '<select id="food-pick" aria-label="בחירת מזון"><option value="">בחר מזון</option>'+state.foods.map((f,i)=>'<option value="'+i+'">'+esc(f.name)+'</option>').join("")+'</select>' : '<p class="muted">מזונות שתשמור יופיעו כאן.</p>'))+
@@ -130,7 +171,7 @@
     main.innerHTML=(pages[page]||home)();
     nav.innerHTML=sections.map(([p,icon,label])=>btn("go","<span>"+icon+"</span>"+label,'data-page="'+p+'"',page===p||(["settings","analysis"].includes(page)&&p==="more")?"active":"")).join("");
   }
-  function go(p) {page=p; editing=null; if(p==="add") selected=N.today(); render(); window.scrollTo(0,0);}
+  function go(p) {page=p; editing=null; chosen=null; matches=[]; if(p==="add") selected=N.today(); render(); window.scrollTo(0,0);}
   function readFood(form) {
     const name=String(form.get("name")||"").trim();
     const per100=Object.fromEntries(N.keys.map(k=>[k,form.get(k)===""?null:Number(form.get(k))]));
@@ -142,7 +183,12 @@
     const el=e.target.closest("form[data-form]"); if(!el)return;
     e.preventDefault(); const f=new FormData(el);
     try {
-      if(el.dataset.form==="food") {
+      if(el.dataset.form==="smart") {
+        const grams=Number(f.get("grams")), date=f.get("date"), meal=f.get("meal");
+        if(!chosen||!(grams>0&&grams<=10000)||!N.validDate(date)||!Object.hasOwn(N.meals,meal))throw new Error("בחר מזון ומשקל תקינים");
+        const item={name:chosen.name,per100:chosen.per100,grams,date,meal,id:uid()};
+        change(s=>s.items.push(item),"נשמר ביומן",()=>{page="diary";selected=date;chosen=null;matches=[];window.scrollTo(0,0);});
+      } else if(el.dataset.form==="food") {
         const food=readFood(f), item={...food,id:editing?.item?.id||uid(),grams:Number(f.get("grams")),date:f.get("date"),meal:f.get("meal")};
         const remember=f.has("remember"), oldId=editing?.item?.id;
         change(s=>{if(oldId) s.items=s.items.filter(i=>i.id!==oldId); s.items.push(item);
@@ -162,6 +208,7 @@
     const b=e.target.closest("button[data-action]"); if(!b)return;
     const a=b.dataset.action,id=b.dataset.id;
     if(a==="go")return go(b.dataset.page);
+    if(a==="selectFood"){chosen=matches[Number(b.dataset.index)]||null;smartResults();return;}
     if(a==="prev"||a==="next"){selected=N.addDays(selected,a==="prev"?-1:1);return render();}
     if(a==="cancel")return go("diary");
     if(a==="edit"){const i=state.items.find(x=>x.id===id);if(i){page="add";editing={item:i,food:i};render();window.scrollTo(0,0);}return;}
@@ -182,6 +229,16 @@
       const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));
       const link=document.createElement("a");link.href=url;link.download="nutrition-"+N.today()+".json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }
+  });
+  document.addEventListener("input",e=>{
+    if(e.target.id==="smart-search"){
+      matches=searchCatalog(e.target.value);chosen=matches[0]||null;smartResults();
+      if(!chosen&&normalize(e.target.value)){
+        const preview=document.getElementById("nutrition-preview");
+        if(preview)preview.innerHTML='<p class="muted">לא נמצאה התאמה. נסה שם אחר או הזנה ידנית.</p>';
+      }
+    }
+    if(e.target.id==="smart-grams")smartResults();
   });
   document.addEventListener("change",async e=>{
     const el=e.target;
